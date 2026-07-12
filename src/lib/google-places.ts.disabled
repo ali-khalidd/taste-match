@@ -1,0 +1,98 @@
+"use server";
+
+import { Restaurant } from "./types";
+
+const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+
+const cuisineMap: Record<string, string> = {
+  italian_restaurant: "Italian",
+  japanese_restaurant: "Japanese",
+  sushi_restaurant: "Japanese",
+  chinese_restaurant: "Chinese",
+  mexican_restaurant: "Mexican",
+  indian_restaurant: "Indian",
+  thai_restaurant: "Thai",
+  mediterranean_restaurant: "Mediterranean",
+  greek_restaurant: "Mediterranean",
+  american_restaurant: "American",
+  hamburger_restaurant: "American",
+  french_restaurant: "French",
+  korean_restaurant: "Korean",
+  vietnamese_restaurant: "Vietnamese",
+  middle_eastern_restaurant: "Middle Eastern",
+  seafood_restaurant: "Seafood",
+  vegetarian_restaurant: "Vegetarian",
+  vegan_restaurant: "Vegan",
+  bbq_restaurant: "BBQ",
+  steak_house: "Steakhouse",
+  bakery: "Bakery",
+  cafe: "Cafe",
+  bar: "Bar",
+  restaurant: "Restaurant",
+  food: "Restaurant",
+};
+
+function mapCuisine(types: string[]): string {
+  for (const type of types) {
+    if (cuisineMap[type]) return cuisineMap[type];
+  }
+  return "Restaurant";
+}
+
+function photoUrl(photoReference?: string): string | undefined {
+  if (!photoReference || !apiKey) return undefined;
+  return `https://maps.googleapis.com/maps/api/place/photo?maxwidth=400&photo_reference=${encodeURIComponent(
+    photoReference
+  )}&key=${apiKey}`;
+}
+
+export async function searchNearbyRestaurants(
+  lat: number,
+  lng: number,
+  radius: number = 1500,
+  maxPrice?: number
+): Promise<Restaurant[]> {
+  if (!apiKey) {
+    console.warn("GOOGLE_PLACES_API_KEY is not set.");
+    return [];
+  }
+
+  const url = new URL("https://maps.googleapis.com/maps/api/place/nearbysearch/json");
+  url.searchParams.set("location", `${lat},${lng}`);
+  url.searchParams.set("radius", String(radius));
+  url.searchParams.set("type", "restaurant");
+  url.searchParams.set("key", apiKey);
+  if (maxPrice) url.searchParams.set("maxprice", String(maxPrice));
+
+  const res = await fetch(url.toString(), { next: { revalidate: 3600 } });
+  if (!res.ok) {
+    console.error("Google Places nearby search failed:", res.status, await res.text());
+    return [];
+  }
+
+  const data = await res.json();
+  if (data.status !== "OK" && data.status !== "ZERO_RESULTS") {
+    console.error("Google Places API error:", data.status, data.error_message);
+    return [];
+  }
+
+  const results = data.results ?? [];
+  return results.slice(0, 10).map((place: any) => ({
+    id: `gplace-${place.place_id}`,
+    googlePlaceId: place.place_id,
+    name: place.name,
+    address: place.vicinity ?? "",
+    cuisineType: mapCuisine(place.types ?? []),
+    priceLevel: place.price_level ?? 2,
+    rating: place.rating ?? 0,
+    photoUrl: place.photos?.[0]?.photo_reference
+      ? photoUrl(place.photos[0].photo_reference)
+      : undefined,
+    lat: place.geometry?.location?.lat ?? lat,
+    lng: place.geometry?.location?.lng ?? lng,
+  }));
+}
+
+export async function getPlacePhoto(photoReference: string): Promise<string | undefined> {
+  return photoUrl(photoReference);
+}
